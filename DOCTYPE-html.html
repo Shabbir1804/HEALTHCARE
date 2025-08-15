@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ayuva: Your Personal Health Companion</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Firebase SDK Imports -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, onSnapshot, collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // Expose Firebase services to the global scope for use in other scripts
+        window.firebase = { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, getFirestore, doc, getDoc, addDoc, setDoc, updateDoc, onSnapshot, collection, query, where, getDocs };
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .app-gradient {
+            background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+        }
+        .cta-gradient {
+            background: linear-gradient(90deg, #3B82F6 0%, #1D4ED8 100%);
+        }
+        .page {
+            display: none;
+        }
+        .page.active {
+            display: block;
+        }
+        .health-score-circle {
+            width: 180px;
+            height: 180px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        .health-score-circle::before {
+            content: '';
+            position: absolute;
+            top: -10px;
+            left: -10px;
+            right: -10px;
+            bottom: -10px;
+            border-radius: 50%;
+            padding: 10px;
+            background: conic-gradient(from 0deg, #22c55e 0% 75%, #facc15 75% 90%, #ef4444 90% 100%);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: destination-out;
+            mask-composite: exclude;
+        }
+        .gov-banner {
+            background: linear-gradient(135deg, #ff9933 0%, #ffffff 50%, #138808 100%);
+            border: 2px solid #000080;
+        }
+        .message-box {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out;
+            transform: translateX(100%);
+            opacity: 0;
+        }
+        .message-box.show {
+            transform: translateX(0);
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <!-- Message Box -->
+    <div id="messageBox" class="message-box text-white font-medium"></div>
+
+    <!-- Login Page -->
+    <div id="loginPage" class="page active min-h-screen flex items-center justify-center app-gradient">
+        <div class="bg-white p-10 rounded-2xl shadow-2xl max-w-md w-full text-center">
+            <h1 class="text-4xl font-extrabold text-blue-800 mb-2">Ayuva</h1>
+            <p class="text-gray-600 mb-8">Your Personal Health Companion</p>
+            <form>
+                <div class="mb-4 text-left">
+                    <label for="email" class="block text-sm font-medium text-gray-700">Mobile Number / Email</label>
+                    <input type="text" id="email" class="mt-1 block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500" placeholder="Enter your details">
+                </div>
+                <div class="mb-6 text-left">
+                    <label for="password" class="block text-sm font-medium text-gray-700">Password / OTP</label>
+                    <input type="password" id="password" class="mt-1 block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500" placeholder="••••••••">
+                </div>
+                <button type="button" id="loginButton" class="w-full cta-gradient text-white font-bold py-3 px-4 rounded-lg hover:opacity-90 transition-opacity shadow-lg text-lg">
+                    Login
+                </button>
+                <p class="mt-6 text-sm text-gray-500">Don't have an account? <a href="#" class="font-medium text-blue-600 hover:text-blue-500">Sign Up</a></p>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main App Wrapper -->
+    <div id="appWrapper" class="hidden">
+        <!-- Header -->
+        <header class="bg-white/90 backdrop-blur-lg fixed top-0 left-0 right-0 z-50 shadow-md">
+            <div class="container mx-auto px-6 py-4 flex justify-between items-center">
+                <a href="#" class="text-2xl font-bold text-blue-800 nav-link" data-page="homePage">Ayuva</a>
+                <nav class="hidden md:flex space-x-6 items-center">
+                    <a href="#" class="nav-link text-gray-600 hover:text-blue-700 transition-colors" data-page="homePage">Home</a>
+                    <a href="#" class="nav-link text-gray-600 hover:text-blue-700 transition-colors" data-page="aiSupportPage">AI Assistant</a>
+                    <a href="#" class="nav-link text-gray-600 hover:text-blue-700 transition-colors" data-page="consultationPage">Consultations</a>
+                    <a href="#" class="nav-link text-gray-600 hover:text-blue-700 transition-colors" data-page="partnersPage">For Labs</a>
+                    <a href="#" class="nav-link" data-page="profilePage">
+                        <div class="w-10 h-10 rounded-full bg-blue-200 flex items-center justify-center text-blue-700 font-bold">
+                            VK
+                        </div>
+                    </a>
+                </nav>
+                <button id="mobile-menu-button" class="md:hidden text-gray-700">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" /></svg>
+                </button>
+            </div>
+            <!-- Mobile Menu -->
+            <div id="mobile-menu" class="hidden md:hidden px-6 pb-4">
+                <a href="#" class="nav-link block py-2 text-gray-600 hover:text-blue-700" data-page="homePage">Home</a>
+                <a href="#" class="nav-link block py-2 text-gray-600 hover:text-blue-700" data-page="aiSupportPage">AI Assistant</a>
+                <a href="#" class="nav-link block py-2 text-gray-600 hover:text-blue-700" data-page="consultationPage">Consultations</a>
+                <a href="#" class="nav-link block py-2 text-gray-600 hover:text-blue-700" data-page="partnersPage">For Labs</a>
+                <a href="#" class="nav-link block py-2 text-gray-600 hover:text-blue-700" data-page="profilePage">Profile</a>
+            </div>
+        </header>
+
+        <main class="pt-24 pb-12">
+            <!-- Home Page -->
+            <div id="homePage" class="page container mx-auto px-6">
+                <h1 class="text-3xl font-bold text-gray-800 mb-2">Welcome Back, Vikram!</h1>
+                <p class="text-gray-600 mb-8">Here's your current health status.</p>
+
+                <!-- Government Style Poster -->
+                <div class="gov-banner p-6 rounded-lg shadow-lg mb-8 flex items-center space-x-6">
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/55/Emblem_of_India.svg/120px-Emblem_of_India.svg.png" alt="Emblem of India" class="h-20 w-20" onerror="this.onerror=null;this.src='https://placehold.co/80x80/FFFFFF/000080?text=Emblem';">
+                    <div class="text-blue-900">
+                        <h2 class="text-2xl font-extrabold">AYUSHMAN BHARAT DIGITAL MISSION</h2>
+                        <p class="font-semibold mt-1">Your Health, Your Right. Link your Ayuva profile with your ABHA ID for seamless healthcare access across India.</p>
+                    </div>
+                </div>
+                
+                <div class="grid lg:grid-cols-3 gap-8">
+                    <div class="lg:col-span-2 bg-white p-8 rounded-2xl shadow-lg">
+                        <h2 class="text-xl font-bold mb-4">Health Status</h2>
+                        <div class="grid md:grid-cols-3 gap-6 text-center">
+                            <div class="p-6 rounded-xl bg-green-50 border-2 border-green-500">
+                                <h3 class="text-lg font-semibold text-green-800">Green Zone</h3>
+                                <p class="text-2xl font-bold text-green-600 mt-2">Optimal</p>
+                                <p class="text-sm text-gray-500 mt-1">All vitals are stable.</p>
+                            </div>
+                            <div class="p-6 rounded-xl bg-yellow-50 border-2 border-yellow-400 opacity-50">
+                                <h3 class="text-lg font-semibold text-yellow-800">Yellow Zone</h3>
+                                <p class="text-2xl font-bold text-yellow-600 mt-2">Caution</p>
+                                <p class="text-sm text-gray-500 mt-1">Minor attention needed.</p>
+                            </div>
+                            <div class="p-6 rounded-xl bg-red-50 border-2 border-red-400 opacity-50">
+                                <h3 class="text-lg font-semibold text-red-800">Red Zone</h3>
+                                <p class="text-2xl font-bold text-red-600 mt-2">Alert</p>
+                                <p class="text-sm text-gray-500 mt-1">Immediate action required.</p>
+                            </div>
+                        </div>
+                        <div class="mt-8">
+                            <h3 class="font-semibold mb-2">Vitals Overview</h3>
+                            <canvas id="vitalsChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="bg-white p-8 rounded-2xl shadow-lg flex flex-col items-center justify-center text-center">
+                        <h2 class="text-xl font-bold mb-4">Health Score</h2>
+                        <div class="health-score-circle bg-white shadow-inner">
+                            <div class="text-center">
+                                <p class="text-5xl font-extrabold text-blue-800">785</p>
+                                <p class="text-gray-500 font-semibold">Excellent</p>
+                            </div>
+                        </div>
+                        <p class="mt-6 text-gray-600 text-sm">Based on your lifestyle, vitals, and medical history. A higher score means better health.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- AI Support Page -->
+            <div id="aiSupportPage" class="page container mx-auto px-6">
+                <h1 class="text-3xl font-bold text-gray-800 mb-8">24/7 AI Health Assistant</h1>
+                <div class="bg-white rounded-2xl shadow-lg p-6 max-w-4xl mx-auto">
+                    <div id="chat-window" class="h-96 overflow-y-auto mb-4 p-4 bg-gray-50 rounded-lg">
+                        <div class="flex mb-4"><div class="bg-blue-500 text-white rounded-lg py-2 px-4 max-w-xs">Hello! How can I help you today? You can ask about symptoms, diet, or general health queries.</div></div>
+                    </div>
+                    <div class="flex">
+                        <input type="text" id="chat-input" placeholder="Type your message..." class="flex-grow border rounded-l-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button id="send-button" class="bg-blue-600 text-white px-6 rounded-r-lg font-semibold hover:bg-blue-700">Send</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Consultation Page -->
+            <div id="consultationPage" class="page container mx-auto px-6">
+                <h1 class="text-3xl font-bold text-gray-800 mb-8">Consultation & Emergency Services</h1>
+                <div class="grid md:grid-cols-2 gap-8">
+                    <div class="bg-white p-8 rounded-2xl shadow-lg text-center">
+                        <h2 class="text-2xl font-bold text-gray-800">Virtual Consultation</h2>
+                        <p class="text-gray-600 mt-2">Connect with a qualified doctor now.</p>
+                        <button class="mt-6 cta-gradient text-white font-bold py-3 px-8 rounded-lg hover:opacity-90 transition-opacity shadow-lg">Find a Doctor</button>
+                    </div>
+                    <div class="bg-red-100 border-2 border-red-500 p-8 rounded-2xl shadow-lg text-center">
+                        <h2 class="text-2xl font-bold text-red-800">Emergency Services</h2>
+                        <p class="text-red-700 mt-2">Get immediate help or book an ambulance.</p>
+                        <button class="mt-6 bg-red-600 text-white font-bold py-3 px-8 rounded-lg hover:bg-red-700 transition-colors shadow-lg">Request Help Now</button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Partners Page -->
+            <div id="partnersPage" class="page container mx-auto px-6">
+                <h1 class="text-4xl font-bold text-gray-800 text-center mb-4">Partner with Ayuva</h1>
+                <p class="text-center text-gray-600 max-w-3xl mx-auto mb-12">Join India's fastest-growing digital health ecosystem. Offer your diagnostic services to millions of users and become a key part of our mission for a healthier India.</p>
+                <div class="bg-white rounded-2xl shadow-lg p-8 grid md:grid-cols-2 gap-8 items-center">
+                    <div>
+                        <h2 class="text-2xl font-bold text-blue-800 mb-4">Why Partner With Us?</h2>
+                        <ul class="space-y-4">
+                            <li class="flex items-start"><svg class="w-6 h-6 text-green-500 mr-3 flex-shrink-0 mt-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg><span><strong>Seamless Integration:</strong> Receive test requests and upload results directly to a patient's universal health profile using our secure portal.</span></li>
+                            <li class="flex items-start"><svg class="w-6 h-6 text-green-500 mr-3 flex-shrink-0 mt-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg><span><strong>Increased Reach:</strong> Gain access to a vast network of patients in your area actively monitoring their health.</span></li>
+                            <li class="flex items-start"><svg class="w-6 h-6 text-green-500 mr-3 flex-shrink-0 mt-1" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path></svg><span><strong>Trusted Brand:</strong> Align your lab with a forward-thinking, technology-driven healthcare platform.</span></li>
+                        </ul>
+                    </div>
+                    <div class="bg-gray-50 p-6 rounded-lg">
+                        <h3 class="font-bold text-lg mb-3">Become a Sponsored Lab</h3>
+                        <form>
+                            <input type="text" placeholder="Lab Name" class="w-full p-3 border rounded-md mb-3">
+                            <input type="email" placeholder="Contact Email" class="w-full p-3 border rounded-md mb-3">
+                            <input type="text" placeholder="City" class="w-full p-3 border rounded-md mb-3">
+                            <button class="w-full cta-gradient text-white font-bold py-3 px-4 rounded-lg hover:opacity-90">Submit Interest</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Profile Page -->
+            <div id="profilePage" class="page container mx-auto px-6">
+                <h1 class="text-3xl font-bold text-gray-800 mb-8">Universal Health Profile</h1>
+                <div id="userIdDisplay" class="text-sm text-gray-500 mb-4 bg-gray-50 p-3 rounded-lg">User ID: <span id="currentUserId"></span></div>
+                <div class="grid lg:grid-cols-3 gap-8">
+                    <div class="lg:col-span-1 bg-white p-6 rounded-2xl shadow-lg text-center h-fit">
+                        <div class="w-24 h-24 rounded-full bg-blue-200 flex items-center justify-center text-blue-700 font-bold text-4xl mx-auto">VK</div>
+                        <h2 class="mt-4 text-2xl font-bold">Vikram Kumar</h2>
+                        <p class="text-gray-500">Age: 32 | Male</p>
+                        <button class="mt-4 w-full border border-blue-600 text-blue-600 font-semibold py-2 px-4 rounded-lg hover:bg-blue-50">Edit Profile</button>
+                    </div>
+                    <div class="lg:col-span-2 bg-white p-6 rounded-2xl shadow-lg">
+                        <h3 class="text-xl font-bold mb-4">Your Health Metrics</h3>
+                        <p class="text-sm text-gray-600 mb-6">Keep these details updated for the most accurate Health Score and AI recommendations. All data is secure and private.</p>
+                        
+                        <div class="grid md:grid-cols-2 gap-x-6 gap-y-4">
+                            <!-- Basic Metrics -->
+                            <div><label class="font-semibold">Height (cm):</label><span class="ml-2">175</span></div>
+                            <div><label class="font-semibold">Weight (kg):</label><span class="ml-2">72</span></div>
+                            <div><label class="font-semibold">Chest Size (in):</label><span class="ml-2">40</span></div>
+                            <div><label class="font-semibold">Blood Pressure:</label><span class="ml-2">120/80 mmHg</span></div>
+                            <div><label class="font-semibold">Heart Rate:</label><span class="ml-2">72 bpm</span></div>
+                            <div><label class="font-semibold">Vision (L/R):</label><span class="ml-2">6/6 | 6/6 (no specs)</span></div>
+                            
+                            <!-- Lifestyle Metrics -->
+                            <div class="md:col-span-2 mt-4 border-t pt-4">
+                                <h4 class="font-bold text-lg mb-2 text-blue-800">Lifestyle</h4>
+                            </div>
+                            <div><label class="font-semibold">Avg. Sleep:</label><span class="ml-2">7.5 hours/night</span></div>
+                            <div><label class="font-semibold">Avg. Water Intake:</label><span class="ml-2">3 L/day</span></div>
+                            <div><label class="font-semibold">Alcohol Consumption:</label><span class="ml-2">Occasional</span></div>
+                            
+                            <!-- Diabetic History -->
+                            <div class="md:col-span-2 mt-4 border-t pt-4">
+                                <h4 class="font-bold text-lg mb-2 text-blue-800">Diabetic History</h4>
+                                <div class="grid grid-cols-2 gap-4 bg-gray-50 p-3 rounded-lg">
+                                    <p class="col-span-2 text-gray-700">No history of diabetes.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-6 border-t pt-6">
+                            <h4 class="font-bold mb-2">Update Report via Reference Number</h4>
+                            <div class="flex">
+                                <input type="text" placeholder="Enter Lab Reference Number" class="flex-grow border rounded-l-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <button class="bg-blue-600 text-white px-6 rounded-r-lg font-semibold hover:bg-blue-700">Submit</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- NEW: Universal Medical Reports Section -->
+                <div class="bg-white p-6 rounded-2xl shadow-lg mt-8">
+                    <h3 class="text-xl font-bold mb-4 flex justify-between items-center">
+                        Universal Medical Reports
+                        <div id="reportsLoader" class="hidden animate-spin h-5 w-5 border-4 border-blue-500 border-t-transparent rounded-full"></div>
+                    </h3>
+                    <p class="text-sm text-gray-600 mb-4">Add your medical reports below. All submitted reports will be universally accessible to any authorized healthcare provider.</p>
+                    
+                    <div class="flex gap-2 mb-6">
+                        <input type="text" id="reportTitleInput" placeholder="Enter report title (e.g., 'Blood Test 2024')" class="flex-grow border rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button id="addReportButton" class="bg-blue-600 text-white px-6 rounded-lg font-semibold hover:bg-blue-700">Add Report</button>
+                    </div>
+
+                    <div id="reportsList" class="space-y-4">
+                        <!-- Reports will be dynamically added here -->
+                        <div class="text-center text-gray-500 p-6">No medical reports found. Add your first report!</div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Firebase and App State
+            let app, auth, db;
+            let userId;
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+            const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+            const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+            // UI Elements
+            const pages = document.querySelectorAll('.page');
+            const navLinks = document.querySelectorAll('.nav-link');
+            const loginButton = document.getElementById('loginButton');
+            const appWrapper = document.getElementById('appWrapper');
+            const loginPage = document.getElementById('loginPage');
+            const mobileMenuButton = document.getElementById('mobile-menu-button');
+            const mobileMenu = document.getElementById('mobile-menu');
+            const chatInput = document.getElementById('chat-input');
+            const sendButton = document.getElementById('send-button');
+            const chatWindow = document.getElementById('chat-window');
+            const reportsList = document.getElementById('reportsList');
+            const addReportButton = document.getElementById('addReportButton');
+            const reportTitleInput = document.getElementById('reportTitleInput');
+            const reportsLoader = document.getElementById('reportsLoader');
+            const currentUserIdSpan = document.getElementById('currentUserId');
+            const messageBox = document.getElementById('messageBox');
+            
+            // Function to show a message box
+            function showMessage(message, type = 'success') {
+                messageBox.textContent = message;
+                messageBox.className = 'message-box show';
+                if (type === 'success') {
+                    messageBox.classList.add('bg-green-500');
+                } else if (type === 'error') {
+                    messageBox.classList.add('bg-red-500');
+                } else if (type === 'info') {
+                    messageBox.classList.add('bg-blue-500');
+                }
+                setTimeout(() => {
+                    messageBox.classList.remove('show');
+                }, 3000);
+            }
+
+            // Function to handle page navigation
+            function showPage(pageId) {
+                pages.forEach(page => {
+                    page.classList.remove('active');
+                });
+                const activePage = document.getElementById(pageId);
+                if (activePage) {
+                    activePage.classList.add('active');
+                }
+                mobileMenu.classList.add('hidden');
+            }
+
+            // Function to initialize charts
+            function initializeCharts() {
+                const vitalsCtx = document.getElementById('vitalsChart');
+                if (vitalsCtx && !Chart.getChart(vitalsCtx)) {
+                    new Chart(vitalsCtx, {
+                        type: 'line',
+                        data: {
+                            labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+                            datasets: [{
+                                label: 'Heart Rate (bpm)',
+                                data: [72, 75, 74, 78, 76, 73, 75],
+                                borderColor: 'rgb(59, 130, 246)',
+                                tension: 0.4
+                            }, {
+                                label: 'Blood Pressure (sys)',
+                                data: [120, 122, 118, 121, 123, 120, 119],
+                                borderColor: 'rgb(34, 197, 94)',
+                                tension: 0.4
+                            }]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false }
+                    });
+                }
+            }
+
+            // Function to fetch and display reports from Firestore
+            function fetchReports() {
+                if (!db || !userId) return;
+
+                reportsLoader.classList.remove('hidden');
+
+                try {
+                    const reportsCollectionRef = firebase.collection(db, `artifacts/${appId}/public/data/medicalReports`);
+                    const q = firebase.query(reportsCollectionRef, firebase.where("userId", "==", userId));
+
+                    firebase.onSnapshot(q, (querySnapshot) => {
+                        reportsList.innerHTML = '';
+                        if (querySnapshot.empty) {
+                            reportsList.innerHTML = '<div class="text-center text-gray-500 p-6">No medical reports found. Add your first report!</div>';
+                        } else {
+                            querySnapshot.forEach((doc) => {
+                                const report = doc.data();
+                                const reportItem = document.createElement('div');
+                                reportItem.classList.add('bg-gray-50', 'p-4', 'rounded-lg', 'flex', 'justify-between', 'items-center', 'border', 'border-gray-200');
+                                reportItem.innerHTML = `
+                                    <div>
+                                        <p class="font-semibold text-gray-800">${report.title}</p>
+                                        <p class="text-sm text-gray-500">Added on: ${new Date(report.timestamp).toLocaleDateString()}</p>
+                                    </div>
+                                    <a href="#" class="text-blue-600 hover:underline font-medium">View Report</a>
+                                `;
+                                reportsList.appendChild(reportItem);
+                            });
+                        }
+                        reportsLoader.classList.add('hidden');
+                    });
+                } catch (e) {
+                    console.error("Error fetching reports:", e);
+                    showMessage("Error fetching reports. Please try again.", 'error');
+                    reportsLoader.classList.add('hidden');
+                }
+            }
+
+            // Function to add a new report
+            async function addReport() {
+                const title = reportTitleInput.value.trim();
+                if (!title) {
+                    showMessage("Please enter a report title.", 'info');
+                    return;
+                }
+
+                if (!db || !userId) {
+                    showMessage("App not fully initialized. Please wait a moment.", 'error');
+                    return;
+                }
+
+                try {
+                    const reportsCollectionRef = firebase.collection(db, `artifacts/${appId}/public/data/medicalReports`);
+                    await firebase.addDoc(reportsCollectionRef, {
+                        userId: userId,
+                        title: title,
+                        timestamp: Date.now(),
+                    });
+                    reportTitleInput.value = '';
+                    showMessage("Report added successfully!", 'success');
+                } catch (e) {
+                    console.error("Error adding document:", e);
+                    showMessage("Error adding report. Please try again.", 'error');
+                }
+            }
+
+            // Event Listeners
+            navLinks.forEach(link => {
+                link.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    const pageId = link.getAttribute('data-page');
+                    showPage(pageId);
+                });
+            });
+
+            loginButton.addEventListener('click', async () => {
+                try {
+                    await authenticateUser();
+                    loginPage.classList.remove('active');
+                    loginPage.style.display = 'none';
+                    appWrapper.style.display = 'block';
+                    showPage('homePage');
+                    initializeCharts();
+                    fetchReports();
+                } catch (e) {
+                    console.error("Login failed:", e);
+                    showMessage("Login failed. Please check your credentials.", 'error');
+                }
+            });
+            
+            mobileMenuButton.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+            });
+
+            if (sendButton) {
+                sendButton.addEventListener('click', () => {
+                    const message = chatInput.value.trim();
+                    if (message) {
+                        addMessage(message, 'user');
+                        chatInput.value = '';
+                        setTimeout(() => {
+                            addMessage("I'm processing your query. Based on my data, here is some information...", 'ai');
+                        }, 1000);
+                    }
+                });
+                
+                chatInput.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') {
+                        sendButton.click();
+                    }
+                });
+            }
+
+            addReportButton.addEventListener('click', addReport);
+
+            // Chat Message Handler
+            function addMessage(message, sender) {
+                const messageDiv = document.createElement('div');
+                messageDiv.classList.add('flex', 'mb-4');
+                const bubble = document.createElement('div');
+                bubble.classList.add('rounded-lg', 'py-2', 'px-4', 'max-w-xs');
+
+                if (sender === 'user') {
+                    messageDiv.classList.add('justify-end');
+                    bubble.classList.add('bg-gray-200', 'text-gray-800');
+                } else {
+                    bubble.classList.add('bg-blue-500', 'text-white');
+                }
+                bubble.textContent = message;
+                messageDiv.appendChild(bubble);
+                chatWindow.appendChild(messageDiv);
+                chatWindow.scrollTop = chatWindow.scrollHeight;
+            }
+
+            // Firebase Authentication & Initialization
+            async function authenticateUser() {
+                if (Object.keys(firebaseConfig).length === 0) {
+                    console.error("Firebase config is missing.");
+                    return;
+                }
+                
+                app = firebase.initializeApp(firebaseConfig);
+                auth = firebase.getAuth(app);
+                db = firebase.getFirestore(app);
+
+                // Use a promise to handle the async auth state change
+                return new Promise(async (resolve, reject) => {
+                    if (initialAuthToken) {
+                        try {
+                            await firebase.signInWithCustomToken(auth, initialAuthToken);
+                            userId = auth.currentUser.uid;
+                            console.log("Signed in with custom token. User ID:", userId);
+                            currentUserIdSpan.textContent = userId;
+                            resolve();
+                        } catch (error) {
+                            console.error("Custom token sign-in failed:", error);
+                            // Fallback to anonymous sign-in if custom token fails
+                            try {
+                                const { user } = await firebase.signInAnonymously(auth);
+                                userId = user.uid;
+                                console.log("Custom token failed, signed in anonymously. User ID:", userId);
+                                currentUserIdSpan.textContent = userId;
+                                resolve();
+                            } catch (anonError) {
+                                console.error("Anonymous sign-in failed:", anonError);
+                                reject(anonError);
+                            }
+                        }
+                    } else {
+                        // Fallback to anonymous sign-in if no custom token is provided
+                        try {
+                            const { user } = await firebase.signInAnonymously(auth);
+                            userId = user.uid;
+                            console.log("No custom token, signed in anonymously. User ID:", userId);
+                            currentUserIdSpan.textContent = userId;
+                            resolve();
+                        } catch (anonError) {
+                            console.error("Anonymous sign-in failed:", anonError);
+                            reject(anonError);
+                        }
+                    }
+                });
+            }
+        });
+    </script>
+</body>
+</html>
